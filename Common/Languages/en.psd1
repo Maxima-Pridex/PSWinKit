@@ -103,6 +103,19 @@
     }
 
     'Check-Windows' = @{
+        DISMRepairCbsCounts = 'CBS: detected {0}, repaired {1}'
+        DISMRepairCbsNoReport = 'No complete CBS report for this operation. Corruption counts are unavailable.'
+        DISMRepairCbsUnavailable = 'Could not read the current CBS report: {0}'
+        DISMRepairHealthy = 'Component store health confirmed.'
+        DISMRepairNoProgress = 'No further repair progress can be established. Automatic retries stopped.'
+        DISMRepairNotConfirmed = 'Component store health could not be confirmed.'
+        DISMRepairPass = 'DISM RestoreHealth: automatic pass {0} of {1}'
+        DISMRepairPassLimit = 'Automatic repair pass limit reached for this source.'
+        DISMRepairRemaining = 'Component store corruption remains.'
+        DISMRepairRepeatedSet = 'The same set of corrupt components was already detected. Automatic retries stopped.'
+        DISMRepairRetry = 'Repair progress detected; repeating RestoreHealth with the same source.'
+        DISMRepairScan = 'Verifying the component store (DISM ScanHealth)...'
+        DISMRepairUnrepairable = 'The component store is reported as unrepairable.'
         Title = 'Check Windows'
         DISMSourceMissing = 'Required repair source files were not found'
         DISMDownloadFailure = 'Could not download repair source files'

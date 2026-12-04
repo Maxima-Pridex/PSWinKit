@@ -2,11 +2,6 @@
 # Local DISM verification and bounded retries. No changes to servicing policies.
 # Dot-sourced by Check-Windows after Start-Utility.
 
-$script:DismRepairMessages = Import-PowerShellDataFile -LiteralPath (Join-Path $PSScriptRoot 'Languages\Dism.en.psd1')
-if ([string]$utility.Language -match '^ru(?:-|$)') {
-    $translations = Import-PowerShellDataFile -LiteralPath (Join-Path $PSScriptRoot 'Languages\Dism.ru.psd1')
-    foreach ($key in $translations.Keys) { $script:DismRepairMessages[$key] = $translations[$key] }
-}
 $script:DismVerificationState = 'NotRun'
 $script:DismRebootRequired = $false
 $script:DismScanCode = $null
@@ -63,7 +58,7 @@ function New-DismCbsCursor {
     } catch {
         if ($null -ne $cursor.Stream) { $cursor.Stream.Dispose(); $cursor.Stream = $null }
         if (Test-PSWinKitInterruption -ErrorRecord $_) { throw }
-        Write-Host ($script:DismRepairMessages.CbsUnavailable -f $_.Exception.Message) -ForegroundColor Yellow
+        Write-Host ($script:RepairMessages.DISMRepairCbsUnavailable -f $_.Exception.Message) -ForegroundColor Yellow
     }
     return $cursor
 }
@@ -179,7 +174,7 @@ function Get-DismCbsReport {
         return $report
     } catch {
         if (Test-PSWinKitInterruption -ErrorRecord $_) { throw }
-        Write-Host ($script:DismRepairMessages.CbsUnavailable -f $_.Exception.Message) -ForegroundColor Yellow
+        Write-Host ($script:RepairMessages.DISMRepairCbsUnavailable -f $_.Exception.Message) -ForegroundColor Yellow
         return $null
     } finally {
         if ($null -ne $current) { $current.Dispose() }
@@ -206,10 +201,10 @@ function Invoke-DismTrackedOperation {
 function Write-DismCbsReport {
     param($Report)
     if ($null -eq $Report) {
-        Write-Host $script:DismRepairMessages.CbsNoReport -ForegroundColor Yellow
+        Write-Host $script:RepairMessages.DISMRepairCbsNoReport -ForegroundColor Yellow
         return
     }
-    Write-Host ($script:DismRepairMessages.CbsCounts -f $Report.Detected, $Report.Repaired)
+    Write-Host ($script:RepairMessages.DISMRepairCbsCounts -f $Report.Detected, $Report.Repaired)
     if ($Report.DownloadResults -and $Report.DownloadResults -ne '<none>') {
         Write-Host ('CBS: ' + $Report.DownloadResults) -ForegroundColor DarkGray
     }
@@ -287,10 +282,10 @@ function Test-DismNeedsAttention {
 
 function Write-DismVerificationSummary {
     switch ($script:DismVerificationState) {
-        'Healthy' { Write-Host $script:DismRepairMessages.Healthy -ForegroundColor Green }
-        'Repairable' { Write-Host $script:DismRepairMessages.Remaining -ForegroundColor Yellow }
-        'Unrepairable' { Write-Host $script:DismRepairMessages.Unrepairable -ForegroundColor Red }
-        'Unknown' { Write-Host $script:DismRepairMessages.NotConfirmed -ForegroundColor Yellow }
+        'Healthy' { Write-Host $script:RepairMessages.DISMRepairHealthy -ForegroundColor Green }
+        'Repairable' { Write-Host $script:RepairMessages.DISMRepairRemaining -ForegroundColor Yellow }
+        'Unrepairable' { Write-Host $script:RepairMessages.DISMRepairUnrepairable -ForegroundColor Red }
+        'Unknown' { Write-Host $script:RepairMessages.DISMRepairNotConfirmed -ForegroundColor Yellow }
     }
 }
 
@@ -302,7 +297,7 @@ function Invoke-DismRepairPasses {
     $code = 1
     for ($pass = 1; $pass -le $script:DismMaxPasses; $pass++) {
         Write-Host ''
-        Write-Host ($script:DismRepairMessages.Pass -f $pass, $script:DismMaxPasses) -ForegroundColor Cyan
+        Write-Host ($script:RepairMessages.DISMRepairPass -f $pass, $script:DismMaxPasses) -ForegroundColor Cyan
         $repair = Invoke-DismTrackedOperation -Arguments $Arguments
         $code = $repair.Code
         $color = if ($code -eq 0) { 'Green' } elseif ($code -eq 3010) { 'Yellow' } else { 'Red' }
@@ -318,7 +313,7 @@ function Invoke-DismRepairPasses {
         if ($code -ne 0) { $script:DismVerificationState = 'Unknown'; break }
 
         Write-Host ''
-        Write-Host $script:DismRepairMessages.Scan -ForegroundColor Cyan
+        Write-Host $script:RepairMessages.DISMRepairScan -ForegroundColor Cyan
         $scan = Invoke-DismTrackedOperation -Arguments '/English /Online /Cleanup-Image /ScanHealth' -Scan
         $script:DismScanCode = $scan.Code
         # ScanHealth does not repair: a report claiming repairs is not a
@@ -339,20 +334,20 @@ function Invoke-DismRepairPasses {
         if ($script:DismVerificationState -ne 'Repairable') { break }
         $fingerprint = Get-DismReportFingerprint -Report $scan.Report
         if ($fingerprint -and $seen.ContainsKey($fingerprint)) {
-            Write-Host $script:DismRepairMessages.RepeatedSet -ForegroundColor Yellow
+            Write-Host $script:RepairMessages.DISMRepairRepeatedSet -ForegroundColor Yellow
             break
         }
         if ($fingerprint) { $seen[$fingerprint] = $true }
         if (-not (Test-DismRepairProgress -Before $previous -After $scan.Report -Repair $repair.Report -Pass $pass)) {
-            Write-Host $script:DismRepairMessages.NoProgress -ForegroundColor Yellow
+            Write-Host $script:RepairMessages.DISMRepairNoProgress -ForegroundColor Yellow
             break
         }
         if ($pass -eq $script:DismMaxPasses) {
-            Write-Host $script:DismRepairMessages.PassLimit -ForegroundColor Yellow
+            Write-Host $script:RepairMessages.DISMRepairPassLimit -ForegroundColor Yellow
             break
         }
         $previous = $scan.Report
-        Write-Host $script:DismRepairMessages.Retry -ForegroundColor Cyan
+        Write-Host $script:RepairMessages.DISMRepairRetry -ForegroundColor Cyan
     }
     return $code
 }
