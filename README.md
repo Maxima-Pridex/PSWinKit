@@ -26,7 +26,7 @@ From a PowerShell console in the repository root:
 .\Check-WinRE\Check-WinRE.ps1
 ```
 
-For utility-specific instructions and safety warnings, follow the utility link above. Preserve the directory layout; each utility loads `Common/Common.ps1` by a relative path.
+For utility-specific instructions and safety warnings, follow the utility link above. You can also invoke a utility from another working directory by using its full script path. Preserve the directory layout; each utility loads `Common/Common.ps1` relative to the script, not to the working directory.
 
 ## Installation and updates
 
@@ -47,19 +47,21 @@ Expand-Archive -LiteralPath $zip -DestinationPath $dir
 & (Join-Path $dir 'PSWinKit-main\install.ps1')
 ```
 
-The installer reads files and translations from the extracted archive and installs them **directly into the current working directory** (`Get-Location`), **without creating a nested `PSWinKit` folder**. The `PSWinKit-main` folder exists only in the temporary ZIP extraction directory. `update.ps1` is not used for initial installation. During initial installation, `install.ps1` retrieves the latest `main` commit SHA and date from the GitHub API and stores them in `install-info`. If the API is unavailable, the commit information remains unknown.
+For an initial installation from a fresh extracted archive, the installer reads its files and translations from that archive and installs them **directly into the current working directory** (`Get-Location`), **without creating a nested `PSWinKit` folder**. The `PSWinKit-main` folder exists only in the temporary ZIP extraction directory. `update.ps1` is not used for initial installation. During initial installation, `install.ps1` retrieves the latest `main` commit SHA and date from the GitHub API and stores them in `install-info`. If the API is unavailable, the commit information remains unknown.
 
 ### Subsequent updates
 
-From the existing PSWinKit installation directory, run:
+Run the updater from the existing PSWinKit installation directory:
 
 ```powershell
 .\update.ps1
 ```
 
+Alternatively, invoke the installed updater by its full path from any working directory, for example `& 'D:\PSWinKit\update.ps1'`. No destination parameter is required. Both scripts use `Common/InstallationTarget.ps1`: first they look for a valid PSWinKit `install.psd1` in the directory containing the script, then in the current working directory; if neither contains a valid inventory, they use the current working directory. If both contain an installation, the script directory takes precedence. An inventory with unknown commit metadata is still recognized. The updater passes the resolved absolute destination to the freshly downloaded installer via its optional `-TargetPath` parameter. Older updaters may omit this parameter; the installer then detects the destination automatically.
+
 `update.ps1` compares the installed SHA with the latest commit on GitHub's `main` branch. If they differ or the installed SHA is unknown, it downloads the source archive and invokes a fresh `install.ps1`. When the GitHub API is available, the archive is pinned to a specific commit and its SHA and date are recorded; if the API is unavailable, it falls back to `main.zip` without verified version metadata. The installer does not require elevation unless the destination directory requires it.
 
-Before applying changes, verify the destination and the `INSTALL`, `REPLACE`, `UNCHANGED`, `REMOVE` summary. File results appear in sorted path order **as each SHA-256 check completes**; removal candidates are shown after old-inventory validation. The totals appear after the safety notes, immediately before the final confirmation. The installer preserves unrelated files, skips any path containing a dot-prefixed name (including Git metadata) and does not copy itself. It maintains a locally generated `install.psd1` with an `installed-files` list for removal of obsolete files and a separate `install-info` section containing the verified full commit SHA and UTC commit date. If the GitHub API cannot verify the commit, the fields remain empty; a missing `install-info` is treated as a first installation. If the file or list is missing or invalid, obsolete-file removal is skipped. File contents are compared with SHA-256; all changes including removals require one confirmation. Existing-version backups and automatic rollback are not provided. Do not manually edit `install.psd1`.
+Before applying changes, verify the destination and the `INSTALL`, `REPLACE`, `UNCHANGED`, `REMOVE` summary. File results appear in sorted path order **as each SHA-256 check completes**; removal candidates are shown after old-inventory validation. The totals appear after the safety notes, immediately before the final confirmation. The installer preserves unrelated files, skips any path containing a dot-prefixed name (including Git metadata) and does not copy itself. It maintains a locally generated `install.psd1` with an `installed-files` list for removal of obsolete files and a separate `install-info` section containing the verified full commit SHA and UTC commit date. If the GitHub API cannot verify the commit, the fields remain empty; a missing `install-info` is reported as a first installation during the version check. If the file or list is missing or invalid, obsolete-file removal is skipped. File contents are compared with SHA-256; all changes including removals require one confirmation. Existing-version backups and automatic rollback are not provided. Do not manually edit `install.psd1`.
 
 ## Project organization
 

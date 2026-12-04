@@ -6,6 +6,7 @@ Set-StrictMode -Version 2.0
 $ErrorActionPreference = 'Stop'
 
 . (Join-Path $PSScriptRoot 'Common\Common.ps1')
+. (Join-Path $PSScriptRoot 'Common\InstallationTarget.ps1')
 $utility = Start-Utility -ScriptPath $PSCommandPath
 if ($null -eq $utility) { return }
 $m = $utility.Messages
@@ -13,7 +14,6 @@ $m = $utility.Messages
 $owner = 'avmaksimov'
 $repository = 'PSWinKit'
 $branch = 'main'
-$target = (Get-Location).ProviderPath
 $apiUrl = "https://api.github.com/repos/$owner/$repository/commits/$branch"
 $branchUrl = "https://github.com/$owner/$repository/archive/refs/heads/$branch.zip"
 $noCacheHeaders = @{ 'Cache-Control' = 'no-cache'; 'Pragma' = 'no-cache' }
@@ -35,11 +35,12 @@ $extract = Join-Path $tempDir 'unpacked'
 $installerStarted = $false
 
 try {
+    $target = Resolve-PSWinKitInstallTarget -ScriptRoot $PSScriptRoot
     Write-Host ($m.Destination -f $target)
     $manifest = Join-Path $target 'install.psd1'
     $state = $null
     $installedVersion = $m.FirstInstallation
-    if (Test-Path -LiteralPath $manifest -PathType Leaf) {
+    if (Test-PSWinKitInstallation -Directory $target) {
         try {
             $state = Import-PowerShellDataFile -LiteralPath $manifest -ErrorAction Stop
             if ($state -is [hashtable] -and $state.ContainsKey('install-info')) {
@@ -102,7 +103,7 @@ try {
         }
     }
     $installerStarted = $true
-    & (Join-Path $sourceRoot 'install.ps1') -Commit $metadataSha
+    & (Join-Path $sourceRoot 'install.ps1') -Commit $metadataSha -TargetPath $target
 }
 catch {
     Write-Host ''

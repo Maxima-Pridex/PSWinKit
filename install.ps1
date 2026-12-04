@@ -1,21 +1,23 @@
 ﻿#Requires -Version 5.1
 # PSWinKit installer. Run from a downloaded source tree or a local clone.
-# Installs into Get-Location; Common and translations come from this source tree.
+# Detects the destination from installation state; Common and translations come from this source tree.
 # Preserves the original SHA-256 / .new / move workflow; no backup copies.
 
 [CmdletBinding()]
 param(
-    [string]$Commit = ''
+    [string]$Commit = '',
+    [ValidateNotNullOrEmpty()][string]$TargetPath
 )
 
 Set-StrictMode -Version 2.0
 $ErrorActionPreference = 'Stop'
 
-$target = (Get-Location).ProviderPath
-# Executed from the freshly extracted PSWinKit source tree.
-# Destination is the caller's current working directory.
 . (Join-Path $PSScriptRoot 'Common\Common.ps1')
 . (Join-Path $PSScriptRoot 'Common\Questions.ps1')
+. (Join-Path $PSScriptRoot 'Common\InstallationTarget.ps1')
+# A fresh updater supplies its resolved target. Old updaters and direct calls
+# still work without it, using the shared automatic detection.
+$target = Resolve-PSWinKitInstallTarget -ScriptRoot $PSScriptRoot -TargetPath $TargetPath
 $fromUpdater = $PSBoundParameters.ContainsKey('Commit')
 $utility = $null
 if ($fromUpdater) {
@@ -75,16 +77,6 @@ $failed = $false
 $replacementStarted = $false
 $manifestStageCreated = $false
 
-# Validate paths recorded in an old state file before they are considered for removal.
-function Test-RelativeFileName {
-    param([string]$Name)
-    if ([string]::IsNullOrWhiteSpace($Name) -or [IO.Path]::IsPathRooted($Name)) { return $false }
-    if ($Name -match '[:*?"<>|\x00-\x1f]' -or $Name -match '(?:^|[\\/])\.{1,2}(?:[\\/]|$)') { return $false }
-    if ($Name -match '(?:^|[\\/])\.' -or $Name -match '[\\/]$') { return $false }
-    if ($Name -match '(?:^|[\\/])[^\\/]*[. ](?:[\\/]|$)') { return $false }
-    return $true
-}
-
 # A reparse point is not necessarily a link: NTFS Data Deduplication uses
 # IO_REPARSE_TAG_DEDUP (0x80000013). Read its tag via the built-in fsutil tool.
 # This avoids compiling platform-specific C# from PowerShell 5.1.
@@ -124,7 +116,7 @@ function Assert-PSWinKitSafeFilePathComponent {
 
 function Get-TargetFile {
     param([string]$Name)
-    if (-not (Test-RelativeFileName -Name $Name)) { throw ($m.InvalidPath -f $Name) }
+    if (-not (Test-PSWinKitInstallFileName -Name $Name)) { throw ($m.InvalidPath -f $Name) }
     $destination = [IO.Path]::GetFullPath((Join-Path $target $Name))
     $root = [IO.Path]::GetFullPath($target).TrimEnd('\') + '\'
     if (-not $destination.StartsWith($root, [StringComparison]::OrdinalIgnoreCase)) {
@@ -231,7 +223,7 @@ try {
                 Assert-PSWinKitSafeFilePathComponent -Path $sourceFile.FullName -ErrorMessage $m.SourceLink
             }
             $name = $sourceFile.FullName.Substring($sourceRoot.Length).TrimStart('\')
-            if (-not (Test-RelativeFileName -Name $name)) { throw ($m.InvalidPath -f $name) }
+            if (-not (Test-PSWinKitInstallFileName -Name $name)) { throw ($m.InvalidPath -f $name) }
             if (-not $newNames.Add($name)) { throw ($m.DuplicatePath -f $name) }
             $from = $sourceFile.FullName
             $to = Get-TargetFile -Name $name
@@ -278,7 +270,7 @@ try {
             if ($value -is [array] -and $value.Count -gt 0) {
                 $oldSet = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
                 foreach ($oldName in $value) {
-                    if (-not ($oldName -is [string]) -or -not (Test-RelativeFileName -Name $oldName) -or
+                    if (-not ($oldName -is [string]) -or -not (Test-PSWinKitInstallFileName -Name $oldName) -or
                         $oldName -ieq 'install.psd1' -or $oldName -ieq 'install.ps1' -or -not $oldSet.Add($oldName)) {
                         throw $m.InvalidManifestEntry
                     }

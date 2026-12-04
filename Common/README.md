@@ -30,6 +30,7 @@ PSWinKit/
 │   ├── Questions.ps1
 │   ├── ImageCatalog.ps1
 │   ├── InstallationSources.ps1
+│   ├── InstallationTarget.ps1
 │   ├── Data/  # created automatically; not tracked by Git
 │   │   ├── images.json
 │   │   ├── images_<GUID>.json
@@ -70,7 +71,7 @@ Future utilities have their own folders, but all translations are held centrally
 
 Never copy Common into utility folders or resolve **utility resources** using the current working directory. **Installation destination** is an intentional exception:
 
-`update.ps1` is an independent, English-only bootstrap script without a Common dependency. It checks GitHub for a new commit and runs the fresh `install.ps1` from the downloaded archive. `install.ps1` uses that archive's Common and translations. Both use the **current working directory** as the installation destination. `install.psd1` is generated locally to record installed files and commit metadata. See the root README for installation and update commands.
+`update.ps1` loads Common and its translations relative to its own script directory. It checks GitHub for a new commit and runs the fresh `install.ps1` from the downloaded archive. `install.ps1` uses that archive's Common and translations. The shared `Common/InstallationTarget.ps1` module resolves the installation destination without changing the working directory. `Resolve-PSWinKitInstallTarget -ScriptRoot $PSScriptRoot` first checks the script directory for a valid PSWinKit `install.psd1`, then the current working directory; if neither contains an installation, it uses the current working directory for an initial installation. A valid inventory has a nonempty list of safe, unique relative file paths including `update.ps1`; an absent version section or unknown commit metadata is allowed. The updater has no destination parameter. It passes the resolved absolute path to the fresh installer using the optional `-TargetPath` parameter of `install.ps1`, which takes precedence over automatic detection. If an older updater does not pass this parameter, the installer applies the same detection rules. `install.psd1` is generated locally to record installed files and commit metadata; its format is unchanged. See the root README for installation and update commands.
 
 ## 4. Main utility parameters
 
@@ -151,7 +152,7 @@ If UAC is canceled (`ERROR_CANCELLED`, 1223), the original invocation exits with
 
 ## 9. Localization and ownership
 
-`Common/Languages/en.psd1` and `ru.psd1` contain all PSWinKit translations, grouped into nested sections: `Common`, `Remove-Paths`, `Check-Windows`, `Check-WinRE`, `install`. The section name for a utility is the main `.ps1` filename without its extension. Each utility continues receiving its own **flat** `$utility.Messages` table; shared lifecycle strings are read only by Common. Example:
+`Common/Languages/en.psd1` and `ru.psd1` contain all PSWinKit translations, grouped into nested sections: `Common`, `Remove-Paths`, `Check-Windows`, `Check-WinRE`, `install`, `update`. The section name for a utility is the main `.ps1` filename without its extension. Each utility continues receiving its own **flat** `$utility.Messages` table; shared lifecycle strings are read only by Common. Example:
 
 ```powershell
 # Common/Languages/en.psd1 (excerpt)
@@ -161,6 +162,7 @@ If UAC is canceled (`ERROR_CANCELLED`, 1223), the original invocation exits with
     'Check-Windows' = @{ Title = 'Repair Windows' }
     'Check-WinRE' = @{ Title = 'Check-WinRE' }
     install = @{ Title = 'PSWinKit installation and update' }
+    update = @{ Title = 'PSWinKit update' }
 }
 ```
 
