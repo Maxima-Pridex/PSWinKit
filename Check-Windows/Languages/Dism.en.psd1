@@ -1,0 +1,15 @@
+﻿@{
+    Pass = 'DISM RestoreHealth: automatic pass {0} of {1}'
+    Scan = 'Verifying the component store (DISM ScanHealth)...'
+    CbsCounts = 'CBS: detected {0}, repaired {1}'
+    CbsUnavailable = 'Could not read the current CBS report: {0}'
+    CbsNoReport = 'No complete CBS report for this operation. Corruption counts are unavailable.'
+    Healthy = 'Component store health confirmed.'
+    Remaining = 'Component store corruption remains.'
+    Unrepairable = 'The component store is reported as unrepairable.'
+    NotConfirmed = 'Component store health could not be confirmed.'
+    RepeatedSet = 'The same set of corrupt components was already detected. Automatic retries stopped.'
+    NoProgress = 'No further repair progress can be established. Automatic retries stopped.'
+    PassLimit = 'Automatic repair pass limit reached for this source.'
+    Retry = 'Repair progress detected; repeating RestoreHealth with the same source.'
+}

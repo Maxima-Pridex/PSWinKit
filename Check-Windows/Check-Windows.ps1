@@ -5,6 +5,7 @@ WinRepair: OS-aware Windows repair (Windows 7/Server 2008 R2 and newer).
 - Windows Server 2012+: ask for source immediately, but allow default source.
 - Check the system volume and local volumes hosting known Windows folders before repair (Repair-Volume or CHKDSK).
 - Windows 7 / Server 2008 R2 and earlier: no unsupported RestoreHealth; run SFC.
+- Verify each successful DISM repair and repeat while measurable progress continues.
 - Run SFC even if DISM fails. Offer a safe in-place Windows Setup from selected media on failure.
 - Ctrl+C cancels the script.
 - No WSUS policy changes, component cleanup or cache reset; reboot only with consent.
@@ -18,6 +19,7 @@ $script:RepairMessages = $utility.Messages
 . (Join-Path $PSScriptRoot '..\Common\ImageCatalog.ps1')
 . (Join-Path $PSScriptRoot '..\Common\InstallationSources.ps1')
 . (Join-Path $PSScriptRoot 'Module-ISORepair.ps1')
+. (Join-Path $PSScriptRoot 'Module-DismRepair.ps1')
 
 
 $script:DiskResult = $null
@@ -336,7 +338,7 @@ function Choose-ImageIndex {
 }
 
 function Invoke-RepairExecutable {
-    param([string]$Executable, [string]$Arguments)
+    param([string]$Executable, [string]$Arguments, [ref]$ScanOutput)
     # System.Diagnostics.Process inherits the parent console, so DISM/SFC can
     # render their normal in-place progress. It also avoids the PowerShell bug
     # where Start-Process -NoNewWindow can report a bogus ExitCode of 0.
@@ -346,11 +348,31 @@ function Invoke-RepairExecutable {
         $process.StartInfo.Arguments = $Arguments
         $process.StartInfo.UseShellExecute = $false
         $process.StartInfo.CreateNoWindow = $false
+        if ($null -ne $ScanOutput) { $process.StartInfo.RedirectStandardOutput = $true }
         if (-not $process.Start()) { throw ($script:RepairMessages.FailedToStart + $Executable) }
+        if ($null -ne $ScanOutput) {
+            # Only ScanHealth requires machine-readable output. Keep a live
+            # progress indicator and retain the result lines, not progress spam.
+            $lines = New-Object 'System.Collections.Generic.List[string]'
+            while ($true) {
+                $read = $process.StandardOutput.ReadLineAsync()
+                while (-not $read.Wait(400)) { }
+                $line = $read.Result
+                if ($null -eq $line) { break }
+                if ($line -match '^\s*\[.*?(\d+(?:\.\d+)?)%.*\]\s*$') {
+                    Write-Progress -Activity 'DISM ScanHealth' -PercentComplete ([int][double]$Matches[1])
+                } else {
+                    Write-Host $line
+                    $lines.Add($line)
+                }
+            }
+            $ScanOutput.Value = $lines.ToArray()
+        }
         while (-not $process.WaitForExit(400)) { }
         $process.Refresh()
         return [int]$process.ExitCode
     } finally {
+        if ($null -ne $ScanOutput) { Write-Progress -Activity 'DISM ScanHealth' -Completed }
         if ($process -ne $null) {
             try {
                 if (-not $process.HasExited) {
@@ -383,13 +405,11 @@ function Run-Dism {
     # Do not catch cancellation and turn it into an ordinary DISM error.
     # In particular, Ctrl+C must not trigger the ISO prompt or SFC.
     $arguments = [string]::Join(' ', [string[]]$argList)
-    $code = Invoke-RepairExecutable -Executable $script:DismExe -Arguments $arguments
-    $color = if ($code -eq 0) { 'Green' } elseif ($code -eq 3010) { 'Yellow' } else { 'Red' }
-    Write-Host ('DISM: ' + (Format-RepairToolResult -Code $code -Dism)) -ForegroundColor $color
+    $code = Invoke-DismRepairPasses -Arguments $arguments
     if ($code -eq -2146498283) {
         Write-Host $script:RepairMessages.Error0x800F0915InspectCBS -ForegroundColor Yellow
     }
-    if (($code -ne 0) -and ($code -ne 3010) -and (-not [string]::IsNullOrEmpty($ImagePath))) {
+    if ((Test-DismNeedsAlternative -Code $code) -and (-not [string]::IsNullOrEmpty($ImagePath))) {
         Write-Host $script:RepairMessages.RepairUsingTheISO -ForegroundColor Yellow
         Write-Host $script:RepairMessages.SomeRequiredFileVersions -ForegroundColor Yellow
         if ($code -eq -2146498283) {
@@ -790,6 +810,7 @@ function Try-RepairFromImage {
         }
     }
     Save-RepairISOHistory -ImagePath $image -ImageIndex $index -Details $details
+    Reset-DismVerification
     if ([IO.Path]::GetExtension($image) -ieq '.swm') {
         # The native online repair source cannot be a split SWM. Export the
         # validated selected index, use temporary WIM:1, then clean staging.
@@ -886,7 +907,7 @@ try {
                 Write-Host $script:RepairMessages.WindowsClientTryingDISM -ForegroundColor Cyan
                 $script:DiskResult = Run-Dism -ImagePath $null -ImageIndex 0
             }
-            if (($script:DiskResult -ne 0) -and ($script:DiskResult -ne 3010)) {
+            if (Test-DismNeedsAlternative -Code $script:DiskResult) {
                 if ($null -eq $script:SelectedRepairImage) {
                     # The first attempt used the built-in/default source.
                     # A mounted ISO can now be entered without an extra Y/N prompt.
@@ -920,7 +941,11 @@ try {
     }
     if ($script:VolumeScheduled) { Write-Host $script:RepairMessages.RepairScheduledAtStartup -ForegroundColor Yellow }
     if ($null -ne $script:DiskResult) {
-        Write-Host ('DISM: ' + (Format-RepairToolResult -Code $script:DiskResult -Dism))
+        Write-Host ('DISM RestoreHealth: ' + (Format-RepairToolResult -Code $script:DiskResult -Dism))
+        if ($null -ne $script:DismScanCode) {
+            Write-Host ('DISM ScanHealth: ' + (Format-RepairToolResult -Code $script:DismScanCode -Dism))
+        }
+        Write-DismVerificationSummary
     } else {
         Write-Host $script:RepairMessages.DISMNotRunOr
     }
@@ -935,7 +960,7 @@ try {
     if ($script:LogPath -ne $null -and $script:TranscriptOn) {
         Write-Host ($script:RepairMessages.RepairWindowsLogStarted + $script:LogPath)
     }
-    if (($null -ne $script:DiskResult) -and ($script:DiskResult -ne 0) -and ($script:DiskResult -ne 3010)) {
+    if (Test-DismNeedsAlternative -Code $script:DiskResult) {
         Write-Host $script:RepairMessages.DISMDidNotRepair -ForegroundColor Yellow
         Write-Host ''
         Write-Host $script:RepairMessages.IfDISMISORepair -ForegroundColor Yellow
@@ -946,17 +971,17 @@ try {
         Write-Host $script:RepairMessages.BackUpImportantData
         $script:HadError = $true
     }
+    if (Test-DismNeedsAttention -Code $script:DiskResult) { $script:HadError = $true }
     if (($null -ne $script:SfcResult) -and ($script:SfcResult -ne 0)) { $script:HadError = $true }
     if ($script:VolumeNeedsAttention) { $script:HadError = $true }
-    if ($script:DiskResult -eq 3010) { Write-Host $script:RepairMessages.DISMReportedThatA -ForegroundColor Yellow }
+    if ($script:DiskResult -eq 3010 -or $script:DismRebootRequired) { Write-Host $script:RepairMessages.DISMReportedThatA -ForegroundColor Yellow }
 
-    if (($null -ne $script:DiskResult) -and ($script:DiskResult -ne 0) -and ($script:DiskResult -ne 3010)) {
+    if (Test-DismNeedsAttention -Code $script:DiskResult) {
         Write-Host ''
         Write-Host $script:RepairMessages.RecentCharacteristicCBSErrors -ForegroundColor Yellow
-        Write-Host 'Select-String -Path "$env:windir\Logs\CBS\CBS.log" -Pattern "CSI Payload Corrupt","CBS_E_","Missing replacement","Failed to resolve","0x800f" | Select-Object -Last 30'
+        Write-Host 'Get-Content -LiteralPath "$env:windir\Logs\CBS\CBS.log" -Tail 20000 | Select-String -Pattern "CSI Payload Corrupt","CBS_E_","Missing replacement","Failed to resolve","0x800f" | Select-Object -Last 30'
     }
-    if (($null -ne $script:DiskResult) -and ($script:DiskResult -ne 0) -and
-        ($script:DiskResult -ne 3010) -and (-not $script:VolumeScheduled)) {
+    if ((Test-DismNeedsAlternative -Code $script:DiskResult) -and (-not $script:VolumeScheduled)) {
         Offer-InPlaceWindowsSetup -OsCaption $os.Caption -OsProfile $profile -IsServer $isServer -OsVersion $version
     }
     if ($script:VolumeScheduled) {
