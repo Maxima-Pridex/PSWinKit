@@ -634,9 +634,24 @@ function Stop-Utility {
     if ($Utility.PauseOnExit) {
         try {
             Write-Host ''
-            Write-Host (Get-PSWinKitText -Messages $commonMessages -Key 'PressAnyKey') -ForegroundColor DarkGray
-            try { [void]$Host.UI.RawUI.ReadKey('NoEcho,IncludeKeyDown') }
-            catch { [void](Read-Host (Get-PSWinKitText -Messages $commonMessages -Key 'PressEnter')) }
+            $rawUI = $Host.UI.RawUI
+            try { $rawUI.FlushInputBuffer() } catch { }
+            Write-Host (Get-PSWinKitText -Messages $commonMessages -Key 'PressSpace') -ForegroundColor DarkGray
+            try {
+                # Ctrl+C is a normal keystroke only during this final wait.
+                # Selection and clipboard handling remain owned by the console.
+                $modifiers = [System.Management.Automation.Host.ControlKeyStates]'LeftCtrlPressed,RightCtrlPressed,LeftAltPressed,RightAltPressed,ShiftPressed'
+                while ($true) {
+                    $key = $rawUI.ReadKey('NoEcho,IncludeKeyDown,AllowCtrlC')
+                    if ($key.KeyDown -and $key.VirtualKeyCode -eq 32 -and
+                        (($key.ControlKeyState -band $modifiers) -eq 0)) { break }
+                }
+            } catch {
+                # Hosts without RawUI key input require line-based confirmation.
+                do {
+                    $answer = Read-Host (Get-PSWinKitText -Messages $commonMessages -Key 'PressSpaceAndEnter')
+                } until ($answer -ceq ' ')
+            }
         }
         catch { }
     }
