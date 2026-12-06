@@ -11,7 +11,7 @@
         RequestElevation   = 'Requesting administrator privileges...'
         ElevationFailed    = 'Administrator privileges were not obtained after relaunch.'
         PressSpace         = 'Press Space to close this window...'
-        PressSpaceAndEnter = 'Type one space and press Enter to close this window'
+        PressEnter         = 'Press Enter to close this window'
         InterruptedByUser = 'Interrupted by user.'
         NativeResultOK = 'OK'
         NativeResultError = 'Error'

@@ -362,7 +362,9 @@ function Invoke-RepairExecutable {
                 if ($line -match '^\s*\[.*?(\d+(?:\.\d+)?)%.*\]\s*$') {
                     Write-Progress -Activity 'DISM ScanHealth' -PercentComplete ([int][double]$Matches[1])
                 } else {
-                    Write-Host $line
+                    # DISM can emit empty lines between progress records.
+                    # Retain them in the captured output, not on the console.
+                    if (-not [string]::IsNullOrWhiteSpace($line)) { Write-Host $line }
                     $lines.Add($line)
                 }
             }

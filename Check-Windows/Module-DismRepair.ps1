@@ -296,7 +296,7 @@ function Invoke-DismRepairPasses {
     $seen = @{}
     $code = 1
     for ($pass = 1; $pass -le $script:DismMaxPasses; $pass++) {
-        Write-Host ''
+        if ($pass -gt 1) { Write-Host '' }
         Write-Host ($script:RepairMessages.DISMRepairPass -f $pass, $script:DismMaxPasses) -ForegroundColor Cyan
         $repair = Invoke-DismTrackedOperation -Arguments $Arguments
         $code = $repair.Code

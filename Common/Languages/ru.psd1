@@ -11,7 +11,7 @@
         RequestElevation   = 'Запрашиваю права администратора...'
         ElevationFailed    = 'Не удалось получить права администратора после перезапуска.'
         PressSpace         = 'Нажмите пробел для закрытия окна...'
-        PressSpaceAndEnter = 'Введите один пробел и нажмите Enter для закрытия окна'
+        PressEnter         = 'Нажмите Enter для закрытия окна'
         InterruptedByUser = 'Прервано пользователем.'
         NativeResultOK = 'OK'
         NativeResultError = 'Ошибка'
