@@ -97,6 +97,7 @@ function ConvertFrom-DismCbsReport {
     $repaired = $null
     $latest = $null
     $awaitSession = $false
+    $reportCount = 0
     try {
         while ($null -ne ($line = $reader.ReadLine())) {
             # Only (p) records from the current CheckSUR report are identities.
@@ -114,12 +115,14 @@ function ConvertFrom-DismCbsReport {
                 $repaired = [long]$Matches[1]
             } elseif ($line -match '\bCBS\s+CheckSur:\s+hrStatus:\s*(0x[0-9a-f]+)') {
                 $hr = $Matches[1]
+                $reportCount++
                 if ($null -ne $detected -and $null -ne $repaired) {
                     $latest = [pscustomobject]@{
                         Detected = $detected; Repaired = $repaired; HResult = $hr
                         CompleteItems = ($items.Count -eq $detected)
                         Items = @($items.Keys); RebootRequired = $false
                         DownloadResults = ''; RepairNeeded = $null
+                        SessionHResult = $null; ReportCount = $reportCount
                     }
                     if ($line -match 'download results:\s*(.*)$') {
                         $latest.DownloadResults = $Matches[1].Trim()
@@ -136,6 +139,9 @@ function ConvertFrom-DismCbsReport {
             } elseif ($awaitSession -and $line -match '\bCBS\s+Session:.*?finalized\.\s+Reboot required:\s*(yes|no),\s*RepairNeeded:\s*(yes|no)') {
                 $latest.RebootRequired = ($Matches[1] -eq 'yes')
                 $latest.RepairNeeded = ($Matches[2] -eq 'yes')
+                if ($line -match '\[HRESULT\s*=\s*(0x[0-9a-f]+)\b') {
+                    $latest.SessionHResult = $Matches[1]
+                }
                 $awaitSession = $false
             }
         }
@@ -233,6 +239,19 @@ function Get-DismScanState {
     return 'Unknown'
 }
 
+function Test-DismCleanRestoreReport {
+    param($Report)
+    # Skip a redundant scan only for a complete, unambiguous clean CBS report.
+    # An absent final session status or a failed download requires ScanHealth.
+    if ($null -eq $Report -or $Report.ReportCount -ne 1 -or -not $Report.CompleteItems) { return $false }
+    if ($null -eq $Report.Detected -or $null -eq $Report.Repaired -or
+        $Report.Detected -ne 0 -or $Report.Repaired -ne 0) { return $false }
+    if ($Report.HResult -notmatch '^0x0+$' -or $Report.SessionHResult -notmatch '^0x0+$' -or
+        $Report.RepairNeeded -ne $false -or $Report.RebootRequired -ne $false) { return $false }
+    $downloads = $Report.DownloadResults
+    return ($downloads -eq '<none>' -or $downloads -match '^(?:[^:;]+:0x0+;)+(?:\s*)$')
+}
+
 function Test-DismRepairProgress {
     param($Before, $After, $Repair, [int]$Pass)
     if ($null -eq $After -or $After.Detected -le 0 -or $After.HResult -notmatch '^0x0+$') { return $false }
@@ -283,6 +302,7 @@ function Test-DismNeedsAttention {
 function Write-DismVerificationSummary {
     switch ($script:DismVerificationState) {
         'Healthy' { Write-Host $script:RepairMessages.DISMRepairHealthy -ForegroundColor Green }
+        'CleanRestore' { Write-Host $script:RepairMessages.DISMRepairCleanRestore -ForegroundColor Green }
         'Repairable' { Write-Host $script:RepairMessages.DISMRepairRemaining -ForegroundColor Yellow }
         'Unrepairable' { Write-Host $script:RepairMessages.DISMRepairUnrepairable -ForegroundColor Red }
         'Unknown' { Write-Host $script:RepairMessages.DISMRepairNotConfirmed -ForegroundColor Yellow }
@@ -311,6 +331,12 @@ function Invoke-DismRepairPasses {
         # A failed repair should use the existing alternate-source workflow,
         # not repeat the same failed download or hide its actual exit code.
         if ($code -ne 0) { $script:DismVerificationState = 'Unknown'; break }
+        # Never skip the verification of a previous repair pass.
+        if ($pass -eq 1 -and (Test-DismCleanRestoreReport -Report $repair.Report)) {
+            $script:DismVerificationState = 'CleanRestore'
+            Write-DismVerificationSummary
+            break
+        }
 
         Write-Host ''
         Write-Host $script:RepairMessages.DISMRepairScan -ForegroundColor Cyan

@@ -107,6 +107,7 @@
         DISMRepairCbsNoReport = 'No complete CBS report for this operation. Corruption counts are unavailable.'
         DISMRepairCbsUnavailable = 'Could not read the current CBS report: {0}'
         DISMRepairHealthy = 'Component store health confirmed.'
+        DISMRepairCleanRestore = 'RestoreHealth reported no corruption (CBS); ScanHealth skipped.'
         DISMRepairNoProgress = 'No further repair progress can be established. Automatic retries stopped.'
         DISMRepairNotConfirmed = 'Component store health could not be confirmed.'
         DISMRepairPass = 'DISM RestoreHealth: automatic pass {0} of {1}'

@@ -107,6 +107,7 @@
         DISMRepairCbsNoReport = 'Полный отчёт CBS для этой операции не найден. Количество повреждений недоступно.'
         DISMRepairCbsUnavailable = 'Не удалось прочитать текущий отчёт CBS: {0}'
         DISMRepairHealthy = 'Исправность хранилища компонентов подтверждена.'
+        DISMRepairCleanRestore = 'RestoreHealth не обнаружил повреждений (CBS); ScanHealth пропущен.'
         DISMRepairNoProgress = 'Дальнейший прогресс восстановления не подтверждён. Автоматические повторы прекращены.'
         DISMRepairNotConfirmed = 'Не удалось подтвердить исправность хранилища компонентов.'
         DISMRepairPass = 'DISM RestoreHealth: автоматический проход {0} из {1}'
