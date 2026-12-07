@@ -6,7 +6,7 @@ $script:RepairISOOrigin = $null
 $script:RepairCatalogTouched = $false
 
 function Get-RepairHistoryCandidates {
-    param($OsProfile)
+    param($OsProfile, [switch]$ForSetup)
     if ($null -eq $OsProfile) { return @() }
     $records = @(Get-PSWinKitImageCatalogEntries)
     $build = 0
@@ -24,7 +24,7 @@ function Get-RepairHistoryCandidates {
         $compatible = @($record.indexes | Where-Object {
             [string]$_.editionId -ieq [string]$OsProfile.Edition -and
             [string]$_.architecture -ieq [string]$OsProfile.Architecture -and
-            [int]$_.build -eq $build
+            (([int]$_.build -eq $build) -or ($ForSetup -and [int]$_.build -gt $build))
         })
         if ($compatible.Count -ne 0) { $matches.Add($record) }
     }

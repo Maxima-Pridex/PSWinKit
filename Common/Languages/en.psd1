@@ -211,6 +211,7 @@
         TheFileSystemMay = 'The file system may contain errors, or the check may have failed. Review the output.'
         AutomaticSetupLaunchIs = 'Automatic Setup launch is offered only for Windows 10/11; use the installer manually on other systems.'
         NoInstallationISOWas = 'No installation ISO was selected. Mount a compatible ISO and run setup.exe manually.'
+        OptionalSetupIfProblemPersists = 'If the Windows or update problem persists, you can perform an in-place repair installation, keeping apps and personal files, by running setup.exe from compatible Windows installation media.'
         TheWIMESDSource = 'The WIM/ESD source is not in the standard sources folder on the installation media.'
         RunSetupExeManually = 'Run setup.exe manually from a compatible Windows ISO.'
         InstallerNotFoundOn = 'Installer not found on the media: '

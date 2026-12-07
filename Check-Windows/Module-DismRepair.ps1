@@ -5,6 +5,7 @@
 $script:DismVerificationState = 'NotRun'
 $script:DismRebootRequired = $false
 $script:DismScanCode = $null
+$script:DismNoCorruptionDetected = $false
 $script:DismMaxPasses = 5 # Automatic attempts per repair source; source selection is unchanged.
 $script:DismCbsTailLimit = 16MB
 
@@ -12,6 +13,7 @@ function Reset-DismVerification {
     $script:DismVerificationState = 'NotRun'
     $script:DismRebootRequired = $false
     $script:DismScanCode = $null
+    $script:DismNoCorruptionDetected = $false
 }
 
 function Open-DismCbsLog {
@@ -333,6 +335,7 @@ function Invoke-DismRepairPasses {
         if ($code -ne 0) { $script:DismVerificationState = 'Unknown'; break }
         # Never skip the verification of a previous repair pass.
         if ($pass -eq 1 -and (Test-DismCleanRestoreReport -Report $repair.Report)) {
+            $script:DismNoCorruptionDetected = $true
             $script:DismVerificationState = 'CleanRestore'
             Write-DismVerificationSummary
             break
@@ -356,6 +359,20 @@ function Invoke-DismRepairPasses {
         if ($script:DismVerificationState -eq 'Healthy' -and $null -ne $scan.Report -and $scan.Report.Detected -gt 0) {
             $script:DismVerificationState = 'Unknown'
         }
+        # A clean verification after the very first RestoreHealth can also
+        # establish that no repairs were needed, even if its report lacked
+        # the final session marker needed to skip ScanHealth altogether.
+        if ($pass -eq 1 -and $script:DismVerificationState -eq 'Healthy' -and
+            $null -ne $repair.Report -and $repair.Report.ReportCount -eq 1 -and
+            $repair.Report.CompleteItems -and $null -ne $repair.Report.Detected -and
+            $null -ne $repair.Report.Repaired -and $repair.Report.Detected -eq 0 -and
+            $repair.Report.Repaired -eq 0 -and $repair.Report.HResult -match '^0x0+$' -and
+            $repair.Report.RepairNeeded -ne $true -and
+            (-not $repair.Report.SessionHResult -or $repair.Report.SessionHResult -match '^0x0+$') -and
+            ($repair.Report.DownloadResults -eq '<none>' -or
+                $repair.Report.DownloadResults -match '^(?:[^:;]+:0x0+;)+(?:\s*)$')) {
+            $script:DismNoCorruptionDetected = $true
+        }
         Write-DismVerificationSummary
         if ($script:DismVerificationState -ne 'Repairable') { break }
         $fingerprint = Get-DismReportFingerprint -Report $scan.Report
@@ -376,4 +393,41 @@ function Invoke-DismRepairPasses {
         Write-Host $script:RepairMessages.DISMRepairRetry -ForegroundColor Cyan
     }
     return $code
+}
+
+# SFC can return zero after repairs as well as after a clean scan. Preserve its
+# native console output and inspect only fresh, complete [SR] log records.
+function Test-SfcCleanReport {
+    param($Cursor)
+    $current = $null
+    try {
+        if ($null -eq $Cursor -or -not $Cursor.Usable -or $null -eq $Cursor.Stream) { return $false }
+        $current = Open-DismCbsLog -Path $Cursor.Path
+        if (-not (Test-DismCbsAnchor -Stream $current -Cursor $Cursor)) { return $false }
+        $length = $current.Length - $Cursor.Offset
+        if ($length -le 0 -or $length -gt $script:DismCbsTailLimit) { return $false }
+        $bytes = Read-DismCbsBytes -Stream $current -Offset $Cursor.Offset -Count ([int]$length)
+        $body = [Text.Encoding]::UTF8.GetString($bytes)
+        $verified = $false
+        $verifyComplete = $false
+        $repairZero = $false
+        $repairComplete = $false
+        foreach ($line in ($body -split '\r?\n')) {
+            $entryMatch = [regex]::Match($line, '\[SR\]\s*(.+?)\s*$')
+            if (-not $entryMatch.Success) { continue }
+            $entry = $entryMatch.Groups[1].Value
+            if ($entry -match '^Verifying [1-9][0-9]* components?\.?$') { $verified = $true }
+            elseif ($entry -match '^Verify complete\.?$') { $verifyComplete = $true }
+            elseif ($entry -match '^Repairing 0 components?\.?$') { $repairZero = $true; $repairComplete = $false }
+            elseif ($entry -match '^Repair complete\.?$') { if ($repairZero) { $repairComplete = $true } }
+            elseif ($entry -match '^Beginning Verify and Repair transaction\.?$') { }
+            else { return $false } # actual repairs, failures, or unrecognized records
+        }
+        return ($verified -and $verifyComplete -and $repairZero -and $repairComplete)
+    } catch {
+        if (Test-PSWinKitInterruption -ErrorRecord $_) { throw }
+        return $false
+    } finally {
+        if ($null -ne $current) { $current.Dispose() }
+    }
 }

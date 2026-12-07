@@ -6,7 +6,7 @@ WinRepair: OS-aware Windows repair (Windows 7/Server 2008 R2 and newer).
 - Check the system volume and local volumes hosting known Windows folders before repair (Repair-Volume or CHKDSK).
 - Windows 7 / Server 2008 R2 and earlier: no unsupported RestoreHealth; run SFC.
 - Verify each successful DISM repair and repeat while measurable progress continues.
-- Run SFC even if DISM fails. Offer a safe in-place Windows Setup from selected media on failure.
+- Run SFC even if DISM fails. Offer in-place Setup on failure or after a confirmed clean check if suitable media is already available.
 - Ctrl+C cancels the script.
 - No WSUS policy changes, component cleanup or cache reset; reboot only with consent.
 - Compatible with Windows PowerShell 2.0 (shipped with Windows 7).
@@ -24,6 +24,7 @@ $script:RepairMessages = $utility.Messages
 
 $script:DiskResult = $null
 $script:SfcResult = $null
+$script:SfcCleanConfirmed = $false
 $script:VolumeStatus = $script:RepairMessages.NotChecked
 $script:VolumeChecks = @()
 $script:VolumeNeedsAttention = $false
@@ -88,6 +89,7 @@ function Find-ImageAtPath {
 }
 
 function Find-ImagesOnDrives {
+    param([switch]$Quiet)
     # Search only conventional ISO roots, not a costly recursive scan of disks.
     $found = @()
     $checked = @()
@@ -112,8 +114,10 @@ function Find-ImagesOnDrives {
         try { $file = Find-ImageAtPath $root } catch { if (Test-PSWinKitInterruption -ErrorRecord $_) { throw } }
         if (($file -ne $null) -and (-not ($found -contains $file))) { $found += $file }
     }
-    Write-Host ($script:RepairMessages.CheckedDrives + $(if ($checked.Count -gt 0) { $checked -join ', ' } else { $script:RepairMessages.UnableToListDrives }))
-    Write-Host $script:RepairMessages.OnlySourcesInstallWim
+    if (-not $Quiet) {
+        Write-Host ($script:RepairMessages.CheckedDrives + $(if ($checked.Count -gt 0) { $checked -join ', ' } else { $script:RepairMessages.UnableToListDrives }))
+        Write-Host $script:RepairMessages.OnlySourcesInstallWim
+    }
     return $found
 }
 
@@ -663,24 +667,18 @@ function Test-SystemVolume {
 }
 
 
-# Only offer Setup from an installation source that was already explicitly
-# selected for DISM. /Auto Upgrade preserves BOTH applications and data; if
-# unsupported, Windows Setup must fail instead of switching to DataOnly/Clean.
-function Offer-InPlaceWindowsSetup {
-    param([string]$OsCaption, $OsProfile, [bool]$IsServer, [version]$OsVersion)
+# Require the installer and the checked image to belong to the same media.
+# Keep the existing compatibility rules for both repair-failure and optional Setup.
+function Get-InPlaceSetupCandidate {
+    param([string]$ImagePath, [int]$ImageIndex, $OsProfile)
 
-    if ($IsServer -or ($OsVersion -lt [version]'10.0')) {
-        Write-Host $script:RepairMessages.AutomaticSetupLaunchIs -ForegroundColor Yellow
-        return
-    }
-    $image = [string]$script:SelectedRepairImage
-    if ([string]::IsNullOrEmpty($image)) {
+    if ([string]::IsNullOrEmpty($ImagePath)) {
         Write-Host $script:RepairMessages.NoInstallationISOWas -ForegroundColor Yellow
         return
     }
     # Require an image in the standard sources folder and setup.exe on the
     # very same media; a random .wim/.esd cannot safely identify its installer.
-    $match = [regex]::Match($image, '(?i)^([A-Z]:)\\sources\\install\.(?:wim|esd)$')
+    $match = [regex]::Match($ImagePath, '(?i)^([A-Z]:)\\sources\\install\.(?:wim|esd)$')
     if (-not $match.Success) {
         Write-Host $script:RepairMessages.TheWIMESDSource -ForegroundColor Yellow
         Write-Host $script:RepairMessages.RunSetupExeManually -ForegroundColor Yellow
@@ -691,21 +689,20 @@ function Offer-InPlaceWindowsSetup {
         Write-Host ($script:RepairMessages.InstallerNotFoundOn + $setup) -ForegroundColor Yellow
         return
     }
-    $index = [int]$script:SelectedRepairIndex
-    if ($index -le 0) {
+    if ($ImageIndex -le 0) {
         Write-Host $script:RepairMessages.NoImageIndexWas -ForegroundColor Yellow
         return
     }
     # Re-read metadata for exactly the index being passed to setup.exe.
     # Do not rely on the earlier DISM choice if media content has changed.
-    $details = Get-ImageDetails -ImagePath $image -ImageIndex $index
+    $details = Get-ImageDetails -ImagePath $ImagePath -ImageIndex $ImageIndex
     if ($null -eq $details) {
         Write-Host $script:RepairMessages.CouldNotVerifyInstallation -ForegroundColor Yellow
         return
     }
     if (($OsProfile.Edition -eq '') -or ($details.Edition -ieq '') -or
         ($details.Edition -ine $OsProfile.Edition)) {
-        Write-Host ($script:RepairMessages.ISOEditionNotVerified -f $OsProfile.Edition, $script:SelectedRepairIndex, $details.Edition) -ForegroundColor Yellow
+        Write-Host ($script:RepairMessages.ISOEditionNotVerified -f $OsProfile.Edition, $ImageIndex, $details.Edition) -ForegroundColor Yellow
         Write-Host $script:RepairMessages.SetupCanceledUnverifiedEdition -ForegroundColor Yellow
         return
     }
@@ -735,6 +732,80 @@ function Offer-InPlaceWindowsSetup {
         return
     }
 
+    return [pscustomobject]@{ Image = $ImagePath; Index = $ImageIndex; Details = $details; Setup = $setup; MountedISO = $null }
+}
+
+function Find-InPlaceSetupOnImage {
+    param([string]$ImagePath, $OsProfile)
+    $match = [regex]::Match($ImagePath, '(?i)^([A-Z]:)\\sources\\install\.(?:wim|esd)$')
+    if (-not $match.Success) { return $null }
+    $setup = Join-Path ($match.Groups[1].Value + '\') 'setup.exe'
+    if (-not (Test-Path -LiteralPath $setup -PathType Leaf)) { return $null }
+    $lines = @(& $script:DismExe /English /Get-WimInfo ("/WimFile:{0}" -f $ImagePath) 2>&1)
+    if ($LASTEXITCODE -ne 0) { return $null }
+    $valid = @()
+    foreach ($line in $lines) {
+        $match = [regex]::Match([string]$line, '^\s*Index\s*:\s*(\d+)\s*$', 'IgnoreCase')
+        if (-not $match.Success) { continue }
+        $index = [int]$match.Groups[1].Value
+        $candidate = Get-InPlaceSetupCandidate -ImagePath $ImagePath -ImageIndex $index -OsProfile $OsProfile 6>$null
+        if ($null -ne $candidate) { $valid += $candidate }
+    }
+    # No edition-selection prompt in the optional workflow. Ambiguous media
+    # is skipped in favor of another candidate or the manual recommendation.
+    if ($valid.Count -eq 1) { return $valid[0] }
+    return $null
+}
+
+function Find-AvailableInPlaceSetup {
+    param($OsProfile)
+    # Prefer already available media so we do not mount an ISO unnecessarily.
+    foreach ($image in @(Find-ImagesOnDrives -Quiet)) {
+        try {
+            $candidate = Find-InPlaceSetupOnImage -ImagePath $image -OsProfile $OsProfile
+            if ($null -ne $candidate) { return $candidate }
+        } catch { if (Test-PSWinKitInterruption -ErrorRecord $_) { throw } }
+    }
+    # Use the existing catalog and its file identity / host checks. Mount
+    # only known compatible-build candidates; never request a path here.
+    foreach ($record in @(Get-RepairHistoryCandidates -OsProfile $OsProfile -ForSetup)) {
+        $path = [string]$record.path
+        $mountedHere = $false
+        $candidate = $null
+        try {
+            $diskImage = Get-DiskImage -ImagePath $path -ErrorAction Stop
+            $mountedHere = -not $diskImage.Attached
+            $selected = Mount-PSWinKitInstallationISO -Path $path -Messages $utility.CommonMessages
+            $candidate = Find-InPlaceSetupOnImage -ImagePath $selected.Source -OsProfile $OsProfile
+            if ($null -ne $candidate) {
+                if ($mountedHere) { $candidate.MountedISO = [string]$selected.ISOPath }
+                return $candidate
+            }
+        } catch { if (Test-PSWinKitInterruption -ErrorRecord $_) { throw } }
+        finally {
+            if ($mountedHere -and $null -eq $candidate) {
+                try { Dismount-DiskImage -ImagePath $path -ErrorAction Stop | Out-Null }
+                catch { if (Test-PSWinKitInterruption -ErrorRecord $_) { throw } }
+            }
+        }
+    }
+    return $null
+}
+
+function Offer-InPlaceWindowsSetup {
+    param([string]$OsCaption, $OsProfile, [bool]$IsServer, [version]$OsVersion, [switch]$Optional)
+
+    if ($IsServer -or ($OsVersion -lt [version]'10.0')) {
+        Write-Host $script:RepairMessages.AutomaticSetupLaunchIs -ForegroundColor Yellow
+        return
+    }
+    $candidate = Get-InPlaceSetupCandidate -ImagePath ([string]$script:SelectedRepairImage) `
+        -ImageIndex ([int]$script:SelectedRepairIndex) -OsProfile $OsProfile
+    if ($null -eq $candidate) { return }
+    $setup = $candidate.Setup
+    $index = $candidate.Index
+    $details = $candidate.Details
+
     # Explicitly preserve apps and files. DynamicUpdate Disable avoids downloads
     # during Setup, /EULA Accept avoids the extra Windows 11 license dialog.
     # Explicitly specify the index already checked by DISM. No /Quiet or
@@ -762,9 +833,10 @@ function Offer-InPlaceWindowsSetup {
     Write-Host $script:RepairMessages.EditionArchitectureAndLanguage -ForegroundColor Green
     Write-Host $script:RepairMessages.CarefullyReviewBothEditions -ForegroundColor Yellow
     Write-Host ''
+    $defaultChoice = if ($Optional) { 'N' } else { 'Y' }
     if ((Read-PSWinKitChoice -Prompt ($script:RepairMessages.StartAnInPlace -f $args) `
-            -Choices @('Y', 'N') -Default 'Y' `
-            -Messages $utility.CommonMessages) -eq 'N') {
+            -Choices @('Y', 'N') -Default $defaultChoice `
+            -Messages $utility.CommonMessages) -ne 'Y') {
         Write-Host $script:RepairMessages.InstallationCanceledByThe
         return
     }
@@ -931,7 +1003,20 @@ try {
         # SFC must NOT be in finally: Ctrl+C must not launch the next repair operation.
         Write-Host ''
         Write-Host $script:RepairMessages.CheckingSystemFilesSFC -ForegroundColor Cyan
-        $script:SfcResult = Invoke-RepairExecutable -Executable $script:SfcExe -Arguments '/scannow'
+        $sfcCursor = $null
+        # Only collect SFC evidence for the new optional-Setup path; no extra scan.
+        if ($script:DismNoCorruptionDetected -and -not $isServer -and $version -ge [version]'10.0' -and
+            $null -eq $script:SelectedRepairImage -and -not $script:VolumeNeedsAttention -and -not $script:VolumeScheduled) {
+            $sfcCursor = New-DismCbsCursor
+        }
+        try {
+            $script:SfcResult = Invoke-RepairExecutable -Executable $script:SfcExe -Arguments '/scannow'
+            if ($null -ne $sfcCursor -and $script:SfcResult -eq 0) {
+                $script:SfcCleanConfirmed = Test-SfcCleanReport -Cursor $sfcCursor
+            }
+        } finally {
+            if ($null -ne $sfcCursor -and $null -ne $sfcCursor.Stream) { $sfcCursor.Stream.Dispose() }
+        }
     }
     Write-Host ''
     Write-Host $script:RepairMessages.SUMMARY -ForegroundColor Cyan
@@ -985,6 +1070,35 @@ try {
     }
     if ((Test-DismNeedsAlternative -Code $script:DiskResult) -and (-not $script:VolumeScheduled)) {
         Offer-InPlaceWindowsSetup -OsCaption $os.Caption -OsProfile $profile -IsServer $isServer -OsVersion $version
+    } elseif (-not $isServer -and $version -ge [version]'10.0' -and
+        $script:DiskResult -eq 0 -and $script:DismNoCorruptionDetected -and
+        $script:SfcResult -eq 0 -and $null -eq $script:SelectedRepairImage -and
+        -not $script:DismRebootRequired -and -not $script:HadError -and
+        -not $script:VolumeScheduled -and -not $script:VolumeNeedsAttention -and
+        @($script:VolumeChecks | Where-Object Status -eq 'Repaired').Count -eq 0) {
+        # A clean DISM result does not rule out a persistent Windows problem.
+        # Do not ask for ISO or an image index. Only offer Setup after a clean
+        # SFC report and a uniquely verified installer are available.
+        if ($script:SfcCleanConfirmed) {
+            Write-Host ''
+            Write-Host $script:RepairMessages.OptionalSetupIfProblemPersists -ForegroundColor Yellow
+            $candidate = $null
+            try { $candidate = Find-AvailableInPlaceSetup -OsProfile $profile }
+            catch { if (Test-PSWinKitInterruption -ErrorRecord $_) { throw } }
+            if ($null -ne $candidate) {
+                $script:SelectedRepairImage = $candidate.Image
+                $script:SelectedRepairIndex = $candidate.Index
+                $script:SelectedRepairDetails = $candidate.Details
+                try {
+                    Offer-InPlaceWindowsSetup -OsCaption $os.Caption -OsProfile $profile -IsServer $isServer -OsVersion $version -Optional
+                } finally {
+                    if ($candidate.MountedISO -and -not $script:SetupLaunched) {
+                        try { Dismount-DiskImage -ImagePath $candidate.MountedISO -ErrorAction Stop | Out-Null }
+                        catch { if (Test-PSWinKitInterruption -ErrorRecord $_) { throw } }
+                    }
+                }
+            }
+        }
     }
     if ($script:VolumeScheduled) {
         Write-Host $script:RepairMessages.SaveYourFilesBefore
