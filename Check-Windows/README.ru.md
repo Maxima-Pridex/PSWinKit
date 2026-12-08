@@ -65,7 +65,7 @@ Get-ChildItem "$env:TEMP\WinRepair_*.log" | Sort-Object LastWriteTime -Descendin
 
 ## Размещение в PSWinKit
 
-Сохраняйте структуру каталогов [PSWinKit](https://github.com/Maxima-Pridex/PSWinKit). Из корня репозитория утилита запускается так:
+Сохраняйте структуру каталогов [PSWinKit](../README.ru.md). Из корня репозитория утилита запускается так:
 
 ```powershell
 .\Check-Windows\Check-Windows.ps1
