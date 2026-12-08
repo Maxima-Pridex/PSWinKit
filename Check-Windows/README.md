@@ -59,7 +59,7 @@ See Microsoft's [Repair a Windows Image](https://learn.microsoft.com/en-us/windo
 
 ## Installation in PSWinKit
 
-Keep the [PSWinKit](https://github.com/avmaksimov/PSWinKit) repository directory structure and launch the tool from the repository root:
+Keep the [PSWinKit](https://github.com/Maxima-Pridex/PSWinKit) repository directory structure and launch the tool from the repository root:
 
 ```powershell
 .\Check-Windows\Check-Windows.ps1

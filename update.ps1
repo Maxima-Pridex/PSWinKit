@@ -10,7 +10,7 @@ $utility = Start-Utility -ScriptPath $PSCommandPath
 if ($null -eq $utility) { return }
 $m = $utility.Messages
 
-$owner = 'avmaksimov'
+$owner = 'Maxima-Pridex'
 $repository = 'PSWinKit'
 $branch = 'main'
 $apiUrl = "https://api.github.com/repos/$owner/$repository/commits/$branch"

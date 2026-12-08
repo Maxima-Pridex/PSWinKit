@@ -38,7 +38,7 @@ Open Windows PowerShell 5.1 **in the existing directory** where you want to inst
 $dir = Join-Path $env:TEMP ('PSWinKit-' + [guid]::NewGuid().ToString('N'))
 $zip = "$dir.zip"
 
-$url = 'https://github.com/avmaksimov/PSWinKit/archive/refs/heads/main.zip?cacheBust=' + [guid]::NewGuid().ToString('N')
+$url = 'https://github.com/Maxima-Pridex/PSWinKit/archive/refs/heads/main.zip?cacheBust=' + [guid]::NewGuid().ToString('N')
 Invoke-WebRequest -Uri $url `
     -Headers @{ 'Cache-Control' = 'no-cache'; 'Pragma' = 'no-cache' } `
     -OutFile $zip -UseBasicParsing -ErrorAction Stop
@@ -74,3 +74,5 @@ Before applying changes, verify the destination and the `INSTALL`, `REPLACE`, `U
 The project is available under the [MIT License](LICENSE).
 
 Commit dates are displayed in the Windows local time and regional format. An equal commit SHA skips the file-by-file check; for a manual reinstall use the latest `install.ps1` from the source archive.
+
+Maxima Pridex is a brand of MTG. Business Solutions.

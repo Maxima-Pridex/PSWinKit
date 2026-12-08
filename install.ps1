@@ -47,7 +47,7 @@ if ($Commit -ne '' -and $Commit -notmatch '^[0-9a-fA-F]{40}$') {
 }
 if (-not ($fromUpdater -and $Commit -eq '')) {
     $ref = if ($Commit -ne '') { $Commit } else { 'main' }
-    $apiUrl = "https://api.github.com/repos/avmaksimov/PSWinKit/commits/$ref"
+    $apiUrl = "https://api.github.com/repos/Maxima-Pridex/PSWinKit/commits/$ref"
     $apiHeaders = @{ 'User-Agent' = 'PSWinKit-Installer'; 'Accept' = 'application/vnd.github+json' }
     try {
         [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12

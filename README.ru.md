@@ -38,7 +38,7 @@
 $dir = Join-Path $env:TEMP ('PSWinKit-' + [guid]::NewGuid().ToString('N'))
 $zip = "$dir.zip"
 
-$url = 'https://github.com/avmaksimov/PSWinKit/archive/refs/heads/main.zip?cacheBust=' + [guid]::NewGuid().ToString('N')
+$url = 'https://github.com/Maxima-Pridex/PSWinKit/archive/refs/heads/main.zip?cacheBust=' + [guid]::NewGuid().ToString('N')
 Invoke-WebRequest -Uri $url `
     -Headers @{ 'Cache-Control' = 'no-cache'; 'Pragma' = 'no-cache' } `
     -OutFile $zip -UseBasicParsing -ErrorAction Stop
@@ -74,3 +74,5 @@ Expand-Archive -LiteralPath $zip -DestinationPath $dir
 Лицензия проекта — [MIT](LICENSE).
 
 Дата коммита отображается по местному времени и региональным настройкам Windows. При совпадении SHA проверка файлов пропускается; для повторной установки вручную запустите свежий `install.ps1` из архива исходников.
+
+«Максима Прайдекс» - бренд ООО «МТГ. Бизнес-решения».
